@@ -1,5 +1,5 @@
 const STATIC_MIN_GAME_SIZE = 6;
-const TASK_ASSET_VERSION = "20261121-28";
+const TASK_ASSET_VERSION = "20261121-29";
 
 const state = {
   tasks: [],
@@ -32,6 +32,7 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
+const activeGameStorageKey = "mahjongActiveGameV1";
 const suitNames = { w: "万", t: "条", b: "筒" };
 const suitGlyphs = { w: "万", t: "条", b: "筒" };
 const suitOrder = { w: 0, t: 1, b: 2 };
@@ -163,6 +164,55 @@ function updateModeNote() {
   $("modeNote").textContent = mode.summary;
   $("modeNote").dataset.mode = state.experience;
   $("welcomeGuide").classList.toggle("hidden", !mode.tutorialEnabled);
+}
+
+function loadActiveGame() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(activeGameStorageKey) || "null");
+    if (
+      !saved
+      || !saved.gameId
+      || !saved.collectorId
+      || !["beginner", "intermediate", "advanced"].includes(saved.experience)
+    ) {
+      return null;
+    }
+    const age = Date.now() - Number(saved.savedAt || 0);
+    if (!Number.isFinite(age) || age < 0 || age > 2 * 60 * 60 * 1000) {
+      localStorage.removeItem(activeGameStorageKey);
+      return null;
+    }
+    return saved;
+  } catch {
+    return null;
+  }
+}
+
+function rememberActiveGame(gameId, experience = state.experience) {
+  localStorage.setItem(activeGameStorageKey, JSON.stringify({
+    gameId,
+    collectorId: state.collectorId,
+    experience,
+    savedAt: Date.now(),
+  }));
+  updateResumeVisibility();
+}
+
+function clearActiveGame() {
+  localStorage.removeItem(activeGameStorageKey);
+  updateResumeVisibility();
+}
+
+function updateResumeVisibility() {
+  const button = $("resumeGame");
+  if (!button) return;
+  const saved = loadActiveGame();
+  button.classList.toggle("hidden", !saved);
+  button.disabled = false;
+  if (saved) {
+    const label = experienceModes[saved.experience]?.label || "上次";
+    button.textContent = `继续上次未完成牌局 · ${label}`;
+  }
 }
 
 function guideSource() {
@@ -1381,6 +1431,7 @@ async function chooseReaction(action) {
 }
 
 function finishDynamicGame(observation) {
+  clearActiveGame();
   show("done");
   const mode = modeFor(observation);
   const tutorial = Boolean(mode.tutorialEnabled);
@@ -1582,6 +1633,63 @@ async function startLiveGame() {
   return result.observation;
 }
 
+async function resumeActiveGame() {
+  const saved = loadActiveGame();
+  if (!saved) {
+    updateResumeVisibility();
+    return;
+  }
+  if (!$("consent").checked) {
+    const status = $("startStatus");
+    status.classList.add("error");
+    status.textContent = "继续牌局前，请先勾选匿名说明";
+    $("consent").focus();
+    return;
+  }
+
+  const button = $("resumeGame");
+  button.disabled = true;
+  $("startStatus").classList.remove("error");
+  $("startStatus").textContent = "正在恢复上次牌局…";
+  setLoading(true, "正在恢复牌局", "牌局保存在服务端，最多可恢复 2 小时内的进度。");
+  try {
+    const result = await apiJson("/api/game/resume", {
+      gameId: saved.gameId,
+      collectorId: state.collectorId,
+    });
+    const observation = result.observation;
+    state.experience = saved.experience;
+    $("experience").value = saved.experience;
+    updateModeNote();
+    state.dynamic = true;
+    state.gameId = saved.gameId;
+    state.liveTask = observation;
+    state.tasks = [observation];
+    state.index = 0;
+    state.answers = [];
+    state.handOrder = [];
+    state.handManual = false;
+    state.lastDrawKey = "";
+    state.startedAt = performance.now();
+
+    if (observation.phase === "missing_suit") {
+      state.missingGame = observation;
+      show("missingSuit");
+      renderMissingSuit(observation);
+    } else {
+      show("quiz");
+      handleDynamicObservation(observation);
+    }
+  } catch (error) {
+    clearActiveGame();
+    $("startStatus").classList.add("error");
+    $("startStatus").textContent = `上次牌局无法恢复：${error.message}`;
+  } finally {
+    setLoading(false);
+    updateResumeVisibility();
+  }
+}
+
 async function chooseMissingSuit(suit) {
   if (!state.missingGame || state.isAdvancing) return;
   state.isAdvancing = true;
@@ -1606,6 +1714,7 @@ async function chooseMissingSuit(suit) {
     state.handManual = false;
     state.lastDrawKey = "";
     state.startedAt = performance.now();
+    rememberActiveGame(state.gameId, state.experience);
     show("quiz");
     handleDynamicObservation(result.observation);
     if (modeFor(result.observation).tutorialEnabled && !state.guideSeen) {
@@ -1644,6 +1753,7 @@ async function start() {
     state.answers = [];
     status.textContent = "";
     setLoading(false);
+    rememberActiveGame(liveObservation.gameId, state.experience);
     show("missingSuit");
     renderMissingSuit(liveObservation);
     return;
@@ -1687,11 +1797,13 @@ function init() {
   $("collectorId").textContent = state.collectorId;
   state.experience = $("experience").value;
   updateModeNote();
+  updateResumeVisibility();
   $("experience").addEventListener("change", () => {
     state.experience = $("experience").value;
     updateModeNote();
   });
   $("welcomeGuide").addEventListener("click", () => openBeginnerGuide(0));
+  $("resumeGame").addEventListener("click", resumeActiveGame);
   $("guideReopen").addEventListener("click", () => openBeginnerGuide(0));
   $("beginnerGuidePrev").addEventListener("click", () => {
     if (state.guideStep <= 0) return;
@@ -1762,9 +1874,10 @@ function init() {
     button.addEventListener("click", () => chooseMissingSuit(button.dataset.suit));
   });
   $("exit").addEventListener("click", () => {
-    if (confirm("退出后本局不会保存，确定吗？")) show("welcome");
+    if (confirm("退出后可在 2 小时内继续当前牌局，确定离开吗？")) show("welcome");
   });
   $("missingExit").addEventListener("click", () => {
+    clearActiveGame();
     state.missingGame = null;
     state.gameId = "";
     state.dynamic = false;
@@ -1772,6 +1885,7 @@ function init() {
   });
   $("download").addEventListener("click", downloadPayload);
   $("nextMode").addEventListener("click", () => {
+    clearActiveGame();
     state.index = 0;
     state.answers = [];
     state.dynamic = false;
@@ -1789,6 +1903,7 @@ function init() {
     start();
   });
   $("again").addEventListener("click", () => {
+    clearActiveGame();
     state.index = 0;
     state.answers = [];
     state.dynamic = false;

@@ -9,7 +9,7 @@
   <title>四川麻将出牌采集</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=20261121-28">
+  <link rel="stylesheet" href="styles.css?v=20261121-29">
 </head>
 <body>
   <main id="app">
@@ -20,9 +20,9 @@
         <h1>坐上来，<br>帮我打一手牌</h1>
         <p>从亲自定缺开始，连续打完整局。每次出牌都会真正改变牌河、副露和后续手牌。</p>
         <div class="hero-tiles" aria-hidden="true">
-          <img class="hero-tile" src="tiles_cn/w5.jpg?v=20261121-28" alt="">
-          <img class="hero-tile" src="tiles_cn/t7.jpg?v=20261121-28" alt="">
-          <img class="hero-tile" src="tiles_cn/b5.jpg?v=20261121-28" alt="">
+          <img class="hero-tile" src="tiles_cn/w5.jpg?v=20261121-29" alt="">
+          <img class="hero-tile" src="tiles_cn/t7.jpg?v=20261121-29" alt="">
+          <img class="hero-tile" src="tiles_cn/b5.jpg?v=20261121-29" alt="">
         </div>
       </div>
       <div class="card welcome-card">
@@ -40,6 +40,7 @@
           </select>
         </label>
         <p id="modeNote" class="mode-note"></p>
+        <button id="resumeGame" class="resume-game hidden" type="button">继续上次未完成牌局</button>
         <button id="welcomeGuide" class="guide-link hidden" type="button">先看怎么玩 · 30 秒新手指南</button>
         <label class="consent">
           <input type="checkbox" id="consent">
@@ -48,6 +49,7 @@
         <button id="start" class="primary needs-consent">入座，开始一局</button>
         <p id="startStatus" class="start-status" aria-live="polite"></p>
         <p class="privacy">匿名编号：<b id="collectorId"></b></p>
+        <a class="project-overview-link" href="project.html">查看完整项目成果与实验说明 →</a>
       </div>
     </section>
 
@@ -216,6 +218,6 @@
       <span id="loadingText">第一次进入需要准备牌桌，请稍等几秒。</span>
     </div>
   </div>
-  <script src="app.js?v=20261121-28"></script>
+  <script src="app.js?v=20261121-29"></script>
 </body>
 </html>
