@@ -1,5 +1,5 @@
 const STATIC_MIN_GAME_SIZE = 6;
-const TASK_ASSET_VERSION = "20261121-29";
+const TASK_ASSET_VERSION = "20261121-30";
 
 const state = {
   tasks: [],
@@ -29,6 +29,7 @@ const state = {
   coachTimer: 0,
   calloutTimer: 0,
   feedTimer: 0,
+  pendingOperation: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -129,6 +130,22 @@ function makeId(prefix) {
   const bytes = new Uint8Array(6);
   crypto.getRandomValues(bytes);
   return prefix + "-" + Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function reuseOperation(key, payloadFactory) {
+  if (state.pendingOperation?.key === key) {
+    return { ...state.pendingOperation.payload };
+  }
+  const payload = {
+    ...payloadFactory(),
+    requestId: makeId("op"),
+  };
+  state.pendingOperation = { key, payload };
+  return { ...payload };
+}
+
+function clearPendingOperation() {
+  state.pendingOperation = null;
 }
 
 function tileLabel(tile) {
@@ -501,24 +518,43 @@ function selectStaticGame(tasks) {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
-async function apiJson(path, payload) {
-  const response = await fetch(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    cache: "no-store",
-    body: JSON.stringify(payload),
-  });
-  if (!response.ok) {
-    let message = `HTTP ${response.status}`;
+async function apiJson(path, payload, { attempts } = {}) {
+  const maxAttempts = attempts ?? (payload?.requestId ? 3 : 1);
+  let lastError = null;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
-      const detail = await response.json();
-      message = detail.error || message;
-    } catch {
-      // Static GitHub Pages may return HTML for an unavailable API.
+      const response = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify(payload),
+      });
+      if (response.ok) return response.json();
+      let message = `HTTP ${response.status}`;
+      try {
+        const detail = await response.json();
+        message = detail.error || message;
+      } catch {
+        // Static GitHub Pages may return HTML for an unavailable API.
+      }
+      const error = new Error(message);
+      error.status = response.status;
+      error.retryable = response.status >= 500;
+      throw error;
+    } catch (caught) {
+      const error = caught instanceof Error ? caught : new Error(String(caught));
+      if (!("retryable" in error)) {
+        error.status = 0;
+        error.retryable = true;
+      }
+      lastError = error;
+      if (!error.retryable || attempt + 1 >= maxAttempts) throw error;
     }
-    throw new Error(message);
+    await new Promise((resolve) => {
+      window.setTimeout(resolve, 180 + attempt * 260);
+    });
   }
-  return response.json();
+  throw lastError || new Error("请求失败");
 }
 
 function show(screenId) {
@@ -1041,16 +1077,22 @@ async function recordDynamicAnswer(tile) {
     await new Promise((resolve) => setTimeout(resolve, 220));
   }
   try {
-    const result = await apiJson("/api/game/action", {
-      gameId: state.gameId,
-      collectorId: state.collectorId,
-      chosenTile: tile,
-      responseMs,
-    });
+    const requestPayload = reuseOperation(
+      `discard:${state.gameId}:${tile}`,
+      () => ({
+        gameId: state.gameId,
+        collectorId: state.collectorId,
+        chosenTile: tile,
+        responseMs,
+      }),
+    );
+    const result = await apiJson("/api/game/action", requestPayload);
+    clearPendingOperation();
     state.answers.push({ chosenTile: tile, responseMs });
     navigator.vibrate?.(14);
     handleDynamicObservation(result.observation);
   } catch (error) {
+    if (!error.retryable) clearPendingOperation();
     state.isAdvancing = false;
     selectedTile?.classList.remove("discarding");
     $("confirm").disabled = !state.selected.length;
@@ -1406,12 +1448,18 @@ async function chooseReaction(action) {
   for (const id of ["reactionPeng", "reactionGang", "reactionHu", "reactionPass"]) $(id).disabled = true;
   try {
     const endpoint = state.decisionMode === "win" ? "/api/game/hu" : "/api/game/reaction";
-    const result = await apiJson(endpoint, {
-      gameId: state.gameId,
-      collectorId: state.collectorId,
-      action,
-      responseMs: Math.max(0, Math.round(performance.now() - state.reactionStartedAt)),
-    });
+    const responseMs = Math.max(0, Math.round(performance.now() - state.reactionStartedAt));
+    const requestPayload = reuseOperation(
+      `${state.decisionMode}:${state.gameId}:${action}`,
+      () => ({
+        gameId: state.gameId,
+        collectorId: state.collectorId,
+        action,
+        responseMs,
+      }),
+    );
+    const result = await apiJson(endpoint, requestPayload);
+    clearPendingOperation();
     if (action === "hu") {
       await new Promise((resolve) => window.setTimeout(resolve, 900));
     }
@@ -1422,6 +1470,7 @@ async function chooseReaction(action) {
     state.decisionMode = "";
     handleDynamicObservation(result.observation);
   } catch (error) {
+    if (!error.retryable) clearPendingOperation();
     $("reactionOverlay").classList.remove("hidden");
     for (const id of ["reactionPeng", "reactionGang", "reactionHu", "reactionPass"]) $(id).disabled = false;
     sourceButton?.classList.remove("reaction-burst");
@@ -1634,6 +1683,7 @@ async function startLiveGame() {
 }
 
 async function resumeActiveGame() {
+  clearPendingOperation();
   const saved = loadActiveGame();
   if (!saved) {
     updateResumeVisibility();
@@ -1700,11 +1750,17 @@ async function chooseMissingSuit(suit) {
   $("missingStatus").textContent = "正在按定缺发牌…";
   setLoading(true, "正在定缺", "确定缺门后，三名 AI 会坐回牌桌。");
   try {
-    const result = await apiJson("/api/game/missing-suit", {
-      gameId: state.missingGame.gameId,
-      collectorId: state.collectorId,
-      suit,
-    });
+    const gameId = state.missingGame.gameId;
+    const requestPayload = reuseOperation(
+      `missing-suit:${gameId}:${suit}`,
+      () => ({
+        gameId,
+        collectorId: state.collectorId,
+        suit,
+      }),
+    );
+    const result = await apiJson("/api/game/missing-suit", requestPayload);
+    clearPendingOperation();
     state.dynamic = true;
     state.gameId = state.missingGame.gameId;
     state.liveTask = result.observation;
@@ -1721,6 +1777,7 @@ async function chooseMissingSuit(suit) {
       window.setTimeout(() => openBeginnerGuide(0), 320);
     }
   } catch (error) {
+    if (!error.retryable) clearPendingOperation();
     $("missingStatus").classList.add("error");
     $("missingStatus").textContent = `定缺失败：${error.message}`;
     document.querySelectorAll(".suit-choice").forEach((button) => {
@@ -1733,6 +1790,7 @@ async function chooseMissingSuit(suit) {
 }
 
 async function start() {
+  clearPendingOperation();
   state.experience = $("experience").value;
   state.lastDrawKey = "";
   const startButton = $("start");
