@@ -260,7 +260,7 @@
         <p class="lead">面向成都血战到底的风险门控与候选排序系统。规则、预测、风险、策略、模型、界面和真人采集形成完整闭环。</p>
         <div class="hero-actions">
           <a class="button primary" href="./">体验连续牌局</a>
-          <a class="button ghost" href="https://github.com/Uolic/sichuan-mahjong-human-collector">查看开源仓库</a>
+          <a class="button ghost" href="https://github.com/Uolic/sichuan-mahjong-human-collector">查看手机采集端源码</a>
         </div>
       </div>
       <div class="tile-stage" aria-label="麻将牌视觉">
@@ -277,7 +277,7 @@
 
   <main>
     <div class="wrap metrics">
-      <div class="metric"><b>217</b><span>自动测试通过</span></div>
+      <div class="metric"><b>219</b><span>自动测试通过</span></div>
       <div class="metric"><b>1,200</b><span>v7 配对评测局数</span></div>
       <div class="metric"><b>800</b><span>手机端真实局面题池</span></div>
       <div class="metric"><b>82</b><span>匿名人工决策，仅验证链路</span></div>
@@ -312,9 +312,13 @@
               <div class="result"><b>+1.56</b><span>平均得分 / 局</span></div>
               <div class="result"><b>+2.34</b><span>相对规则 AI 配对差</span></div>
               <div class="result"><b>0.43</b><span>每局胡牌率</span></div>
-              <div class="result"><b>≈ 8 ms</b><span>普通电脑单步决策</span></div>
+              <div class="result"><b>8.9 ms</b><span>CPU 单步中位延迟</span></div>
             </div>
-            <p style="color:rgba(236,255,247,.7);font-size:12px;margin:18px 0 0">结果针对三个规则 AI，不代表对任意真人高手具有同等优势。</p>
+            <p style="color:rgba(236,255,247,.7);font-size:12px;margin:18px 0 0">
+              数据源：seat_ranker_v7_lookahead_score 与 seat_ranker_v7_space2 的 1200 局扩展复现。
+              同协议 600 局三组对照为 v7 +2.12、一步前瞻 +0.73、规则 AI -0.12；
+              三者点炮率均约 0.16～0.17，不能用“防守更低”解释 v7 优势。
+            </p>
           </article>
           <article class="panel">
             <h3>已经形成的能力</h3>
@@ -323,7 +327,7 @@
               <li>手机连续一局、定缺、理牌、碰杠胡和结算</li>
               <li>新手陪练、带提示中等局、无提示高手局</li>
               <li>匿名采集、单局独立保存、服务端恢复和弱网幂等重试</li>
-              <li>GitHub Pages、后台守护和公网二维码</li>
+              <li>GitHub Pages 静态展示；动态采集服务默认停止</li>
             </ul>
           </article>
         </div>
@@ -353,7 +357,7 @@
         </article>
         <article class="panel">
           <div class="quality-list">
-            <div class="quality-row"><span>Python 单元测试</span><b>217 / 217</b></div>
+            <div class="quality-row"><span>Python 单元测试</span><b>219 / 219</b></div>
             <div class="quality-row"><span>前端缓存版本</span><b>20261121-30</b></div>
             <div class="quality-row"><span>弱网重复提交</span><b>会话锁 + 幂等回放</b></div>
             <div class="quality-row"><span>正式人工决策</span><b>82 条</b></div>
